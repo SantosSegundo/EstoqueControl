@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Boxes, Layers, PaintBucket, Palette } from 'lucide-react'
 import './tintometria.css'
 import { BuscaCor } from './BuscaCor'
+import { CatalogoCoral } from './CatalogoCoral'
 import { useContext } from 'react'
 import { Banco } from './Banco'
 import { SelectField } from './ui'
@@ -106,10 +107,12 @@ export function Tintometria({
   const marcas = ['Suvinil', 'Coral', 'Iquine']
   const marca = escolhas.marca ?? 'Coral'
   const real = marca === 'Coral' && !!banco && import.meta.env.VITE_CORAL === 'true'
+  const consultar = marca === 'Coral' && !real && !edicao
   const [busca, buscar] = useState(edicao?.receita.cor ?? '')
   const [pagina, paginar] = useState(0)
   const [tentativa, repetir] = useState(0)
   useEffect(() => {
+    if (consultar) return
     const controle = new AbortController()
     avisar('')
     setCatalogo(null)
@@ -141,7 +144,7 @@ export function Tintometria({
       clearTimeout(timer)
       controle.abort()
     }
-  }, [tentativa, marca, real, banco, busca, pagina])
+  }, [tentativa, marca, real, banco, busca, pagina, consultar])
   let disponiveis = catalogo ?? []
   const listas = campos.map(([campo, label]) => {
     const opcoesReceitas = disponiveis.map((r) => r[campo])
@@ -205,8 +208,9 @@ export function Tintometria({
             {m}
           </button>
         ))}
-        <span className="self-center text-sm">{real ? 'Consulta InfoBrasil' : 'Simulação'}</span>
+        <span className="self-center text-sm">{consultar ? 'Catálogo Coral' : real ? 'Consulta InfoBrasil' : 'Simulação'}</span>
       </div>
+      {consultar ? (banco ? <CatalogoCoral banco={banco}/> : <p>Entre na conta da loja para consultar as cores Coral.</p>) : <>
       {real && (
         <div className="mb-3 flex gap-2">
           <input
@@ -382,6 +386,7 @@ export function Tintometria({
           )}
         </article>
       </div>
+      </>}
     </div>
   )
 }
