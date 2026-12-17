@@ -15,8 +15,8 @@ const groups = {
 } satisfies Record<StockStatus, { label: string; itemLabel: string; icon: typeof BellRing; color: string }>
 
 
-export function Stock({ products, setMinimum, openIntegrations }: {
-  products: Product[]; setMinimum: (id: string, minimum: number) => void; openIntegrations: () => void
+export function Stock({ products, setMinimum, openIntegrations, readOnly = false }: {
+  readOnly?: boolean; products: Product[]; setMinimum: (id: string, minimum: number) => void; openIntegrations: () => void
 }) {
   const [brand, setBrand] = useState('')
   const [search, setSearch] = useState('')
@@ -80,7 +80,7 @@ export function Stock({ products, setMinimum, openIntegrations }: {
         <h2 className="font-semibold">Nenhum produto no estoque</h2>
         <p className="mt-1 text-sm text-slate-600">Os produtos aparecem aqui após a sincronização com o sistema da loja.</p>
       </div>
-      <button type="button" className="button button-secondary" onClick={openIntegrations}>Ver integração de estoque</button>
+      {!readOnly && <button type="button" className="button button-secondary" onClick={openIntegrations}>Ver integração de estoque</button>}
     </div>
   )
 
@@ -161,7 +161,7 @@ export function Stock({ products, setMinimum, openIntegrations }: {
                 {variants.map(item => <div key={item.id} className="flex items-center gap-3 border-t border-line px-4 py-2 text-sm">
                   <div className="min-w-0 flex-1"><strong>{item.color}</strong>{item.color !== item.name && <p className="text-xs text-slate-600">{item.name}</p>}<p className="text-xs text-slate-600">Código {item.id} · Mínimo {item.minimum ?? '—'} · {groups[stockStatus(item)].itemLabel}</p></div>
                   <strong>{item.physical ?? '—'} un.</strong>
-                  <button type="button" className="icon-button" aria-label={`Ajustar mínimo de ${item.name}`} onClick={() => setEditing(item)}><Pencil size={15} /></button>
+                  {!readOnly && <button type="button" className="icon-button" aria-label={`Ajustar mínimo de ${item.name}`} onClick={() => setEditing(item)}><Pencil size={15} /></button>}
                 </div>)}
               </details>
             })}
@@ -193,7 +193,7 @@ export function Stock({ products, setMinimum, openIntegrations }: {
                         {status === 'zero' && <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-rose-800"><Clock3 size={14} aria-hidden="true" />{days === null ? 'Data em que zerou indisponível' : `${days} ${days === 1 ? 'dia' : 'dias'} sem estoque`}</p>}
                         {listByBrand && <span className={`mt-2 inline-flex items-center gap-1.5 rounded-full px-2 py-1 text-xs font-semibold ${statusColor}`}><StatusIcon size={14} className="shrink-0" aria-hidden="true" />{itemLabel}</span>}
                       </div>
-                      <button type="button" className="icon-button absolute right-3 top-3" aria-label={`Ajustar mínimo de ${item.name} (${item.brand})`} onClick={() => setEditing(item)}><Pencil size={15} aria-hidden="true" /></button>
+                      {!readOnly && <button type="button" className="icon-button absolute right-3 top-3" aria-label={`Ajustar mínimo de ${item.name} (${item.brand})`} onClick={() => setEditing(item)}><Pencil size={15} aria-hidden="true" /></button>}
                     </li>
                   )
                 })}

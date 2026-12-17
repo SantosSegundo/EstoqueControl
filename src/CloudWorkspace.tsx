@@ -9,11 +9,23 @@ import { createEmptyStore, readStore } from './model'
 import type { Store } from './model'
 import { decodeFinanceMonth } from './finance'
 import type { ReadFinanceMonth } from './finance'
-import type { ChangeStore, WorkspaceProps } from './workspace'
+import type { ChangeStore, Role, WorkspaceProps } from './workspace'
 
-type CloudRow = { payload: Store | null; revision: number; write_id: string | null }
-type Draft = { payload: Store; revision: number; writeId: string }
+type CloudRow = { funcao: Role; payload: Store | null; revision: number; write_id: string | null }
+type Draft = { funcao: Role; payload: Store; revision: number; writeId: string }
 const columns = 'payload, revision, write_id'
+
+function painel(value: unknown): CloudRow | null {
+  const row = value as CloudRow | null
+  if (!row || !['admin', 'vendedor', 'consulta', 'entregas'].includes(row.funcao)) return null
+  return row
+}
+
+function readPanel(client: SupabaseClient, row?: CloudRow) {
+  return client.rpc('estoquecontrol_ler_painel', {
+    p_revisao: row?.revision ?? null, p_funcao: row?.funcao ?? null,
+  })
+}
 const initialLinkType = new URLSearchParams(window.location.hash.slice(1)).get('type')
 let inviteHandled = false
 let clientCache: { url: string; key: string; client: SupabaseClient } | undefined
@@ -198,12 +210,11 @@ function SharedStore({ client, Workspace, signOut, authError, userId }: {
     setLoading(true)
     setProblem('')
     try {
-      const { data, error } = await client.from('estoquecontrol_loja').select(columns)
-        .eq('id', 'loja').abortSignal(controller.signal).maybeSingle<CloudRow>()
+      const { data, error } = await readPanel(client).abortSignal(controller.signal)
       if (controller.signal.aborted) return
       if (error) throw error
-      setRow(data)
-      if (!data) setProblem('Sua conta precisa de acesso à loja no Supabase.')
+      setRow(painel(data))
+      if (!painel(data)) setProblem('Acesso não liberado. Peça ao responsável para conferir seu cadastro e vincular sua conta.')
       setDraft(undefined)
       setConflict(false)
       setSaved(false)
@@ -224,13 +235,22 @@ function SharedStore({ client, Workspace, signOut, authError, userId }: {
 
   useEffect(() => {
     if (draft || conflict || !row) return
-    const timer = setInterval(async () => {
+    const controller = new AbortController()
+    const refresh = async () => {
       if (operation.current || document.hidden) return
-      const { data } = await client.from('estoquecontrol_loja').select(columns)
-        .eq('id','loja').gt('revision',row.revision).maybeSingle<CloudRow>()
-      if (data && !operation.current) setRow(current => current === row ? data : current)
-    }, 120000)
-    return () => clearInterval(timer)
+      const { data, error } = await readPanel(client, row).abortSignal(controller.signal)
+      if (error || controller.signal.aborted || operation.current || data?.inalterado) return
+      const next = painel(data)
+      if (!next) setProblem('O acesso à loja foi suspenso. Consulte o responsável.')
+      setRow(current => current === row ? next : current)
+    }
+    const timer = setInterval(refresh, row.funcao === 'admin' ? 120000 : 30000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      controller.abort()
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
   }, [client, row, draft, conflict])
 
   async function persist(change: Draft) {
@@ -242,27 +262,44 @@ function SharedStore({ client, Workspace, signOut, authError, userId }: {
     setProblem('')
     setSaved(false)
     try {
-      const query = client.from('estoquecontrol_loja')
-      const { data, error } = await query.update({ payload: change.payload, write_id: change.writeId })
-        .eq('id', 'loja').eq('revision', change.revision)
-        .select(columns).abortSignal(controller.signal).maybeSingle<CloudRow>()
+      const owner = change.funcao === 'admin'
+      const { data, error } = owner
+        ? await client.from('estoquecontrol_loja').update({ payload: change.payload, write_id: change.writeId })
+          .eq('id', 'loja').eq('revision', change.revision)
+          .select(columns).abortSignal(controller.signal).maybeSingle()
+        : await client.rpc('estoquecontrol_gravar_painel', {
+          p_revisao: change.revision, p_escrita: change.writeId, p_funcao: change.funcao,
+          p_lista: change.funcao === 'vendedor' ? change.payload.pedidos : change.payload.deliveries,
+          p_ultimo: change.funcao === 'vendedor' ? change.payload.ultimoPedidoId ?? null : null,
+        }).abortSignal(controller.signal)
       if (controller.signal.aborted) return
+      if (error?.code === '42501') {
+        setRow(null)
+        setDraft(undefined)
+        setProblem('Seu acesso mudou. Recarregue para consultar as permissões atuais.')
+        return
+      }
       if (error) throw error
-      if (data) {
-        setRow(data)
+      const updated = painel(owner && data ? { ...data, funcao: 'admin' } : data)
+      if (updated) {
+        setRow(updated)
       } else {
-        const latest = await query.select(columns).eq('id', 'loja')
-          .abortSignal(controller.signal).maybeSingle<CloudRow>()
+        const latest = await readPanel(client).abortSignal(controller.signal)
         if (controller.signal.aborted) return
         if (latest.error) throw latest.error
-        if (!latest.data || latest.data.write_id !== change.writeId) {
-          setConflict(true)
-          setProblem(latest.data
-            ? 'Os dados da loja mudaram em outro dispositivo. Atualize antes de refazer esta alteração.'
-            : 'Sua conta perdeu acesso à loja. Solicite acesso antes de atualizar.')
+        const fresh = painel(latest.data)
+        if (!fresh || fresh.funcao !== change.funcao) {
+          setRow(null)
+          setDraft(undefined)
+          setProblem('Seu acesso mudou. Recarregue para consultar as permissões atuais.')
           return
         }
-        setRow(latest.data)
+        if (fresh.write_id !== change.writeId) {
+          setConflict(true)
+          setProblem('Os dados da loja mudaram em outro dispositivo. Atualize antes de refazer esta alteração.')
+          return
+        }
+        setRow(fresh)
       }
       setDraft(undefined)
       setSaved(true)
@@ -277,8 +314,8 @@ function SharedStore({ client, Workspace, signOut, authError, userId }: {
   }
 
   function save(payload: Store) {
-    if (!row || draft || operation.current) return
-    void persist({ payload, revision: row.revision, writeId: crypto.randomUUID() })
+    if (!row || row.funcao === 'consulta' || draft || operation.current) return
+    void persist({ funcao: row.funcao, payload, revision: row.revision, writeId: crypto.randomUUID() })
   }
 
   const setStore: ChangeStore = (update) => {
@@ -322,7 +359,7 @@ function SharedStore({ client, Workspace, signOut, authError, userId }: {
       </div>}
       <div inert={!!draft || loading}>
         <Banco.Provider value={client}>
-        <Workspace store={draft?.payload ?? row.payload} setStore={setStore} storageNote="Dados compartilhados via Supabase." financeStorageScope={userId} readFinanceMonth={readFinanceMonth}
+        <Workspace key={row.funcao} role={row.funcao} store={draft?.payload ?? row.payload} setStore={setStore} storageNote="Dados compartilhados via Supabase." financeStorageScope={userId} readFinanceMonth={row.funcao === 'admin' ? readFinanceMonth : undefined}
           connectionActions={
             <>
               <span className="demo-pill" role="status"><Cloud size={15} aria-hidden="true" /> {saved ? 'Salvo no Supabase' : 'Supabase conectado'}</span>

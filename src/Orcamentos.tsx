@@ -47,7 +47,7 @@ export function Orcamento({
   adicionar: () => void
   fechar: () => void
   reabrir: () => void
-  excluirPedido: () => void
+  excluirPedido?: () => void
 }) {
   const [cliente, verCliente] = useState(false)
   const [excluir, confirmar] = useState<Mistura | null>(null)
@@ -197,9 +197,9 @@ export function Orcamento({
         </div>
         {pedido.fechado ? (
           <div className="flex flex-wrap gap-2">
-            <button className="button button-secondary" onClick={() => pedirConfirmacao(true)}>
+            {excluirPedido && <button className="button button-secondary" onClick={() => pedirConfirmacao(true)}>
               <Trash2 size={16} /> Excluir pedido
-            </button>
+            </button>}
             <button className="button button-primary" onClick={reabrir}>
               <Pencil size={16} /> Editar pedido
             </button>
@@ -214,7 +214,7 @@ export function Orcamento({
           </button>
         )}
       </footer>
-      {confirmarPedido && (
+      {excluirPedido && confirmarPedido && (
         <Modal title={'Excluir pedido #' + pedido.id + '?'} close={() => pedirConfirmacao(false)}>
           <p>
             {nomePedido(pedido)} · {dinheiro(totalPedido(pedido))}

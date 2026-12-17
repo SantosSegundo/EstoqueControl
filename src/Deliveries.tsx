@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { useRef, useEffect } from 'react'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
-import { ClipboardCheck, Clock3, Map, MapPin, Truck } from 'lucide-react'
+import { ClipboardCheck, Clock3, Map, MapPin, Trash2, Truck } from 'lucide-react'
 import { deliveryStatuses, deliveryVehicles, regions, scheduleOrder } from './model'
 import type { Delivery, DeliveryDraft } from './model'
 import { FormActions, Modal, SelectField } from './ui'
@@ -24,6 +24,7 @@ export type UpdateDelivery = (
 export function Deliveries({
   deliveries,
   create,
+  remove,
   update,
   active,
   open,
@@ -36,6 +37,7 @@ export function Deliveries({
   manager?: React.ReactNode
   client?: SupabaseClient
   deliveries: Delivery[]
+  remove?: (item: Delivery) => void
   create: (draft: DeliveryDraft) => void | Promise<boolean>
   update: UpdateDelivery
   active: boolean
@@ -43,6 +45,8 @@ export function Deliveries({
   close: () => void
 }) {
   const [view, setView] = useState<(typeof views)[number]['id']>('agenda')
+  const [selected, confirm] = useState<Delivery>()
+  const askToRemove = remove ? (item: Delivery) => confirm(item) : undefined
   const [search, searchFor] = useState('')
   const history = deliveries
     .filter(
@@ -101,7 +105,7 @@ export function Deliveries({
         aria-labelledby="delivery-tab-agenda"
         hidden={view !== 'agenda'}
       >
-        <DeliveryList heading="Por horário" items={ordered} update={update} showRegion />
+        <DeliveryList heading="Por horário" items={ordered} askToRemove={askToRemove} update={update} showRegion />
       </section>
       <section
         role="tabpanel"
@@ -116,6 +120,7 @@ export function Deliveries({
               key={region}
               heading={region}
               items={ordered.filter((item) => item.region === region)}
+              askToRemove={askToRemove}
               update={update}
             />
           ))}
@@ -148,8 +153,22 @@ export function Deliveries({
           value={search}
           onChange={(e) => searchFor(e.target.value)}
         />
-        <DeliveryList heading="Histórico" items={history} update={update} showRegion />
+        <DeliveryList heading="Histórico" items={history} askToRemove={askToRemove} update={update} showRegion />
       </section>
+      {active && selected && remove && deliveries.includes(selected) && (
+        <Modal title="Excluir esta entrega?" close={() => confirm(undefined)}>
+          <p className="wrap-anywhere font-semibold">DAV {selected.dav} · {selected.customer}</p>
+          <p className="mt-1 wrap-anywhere text-sm text-slate-600">{selected.address} · {selected.region} · {selected.time}</p>
+          <p className="mt-3 text-sm">A entrega será excluída em todos os dispositivos. Não é possível desfazer.</p>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <button type="button" className="button button-secondary" onClick={() => confirm(undefined)}>Cancelar</button>
+            <button type="button" className="button bg-rose-700 text-white" onClick={() => {
+              remove(selected)
+              confirm(undefined)
+            }}>Excluir entrega</button>
+          </div>
+        </Modal>
+      )}
       {open && <DeliveryForm regions={names} client={client} close={close} create={create} />}
     </>
   )
@@ -158,11 +177,13 @@ export function Deliveries({
 function DeliveryList({
   heading,
   items,
+  askToRemove,
   update,
   showRegion = false,
 }: {
   heading: string
   items: Delivery[]
+  askToRemove?: (item: Delivery) => void
   update: UpdateDelivery
   showRegion?: boolean
 }) {
@@ -195,6 +216,12 @@ function DeliveryList({
                 {item.notes && <p className="text-xs text-slate-600">OBS · {item.notes}</p>}
                 {item.legacyDate && (
                   <p className="text-xs text-slate-600">{item.legacyDate.split('-').reverse().join('/')}</p>
+                )}
+                {askToRemove && (
+                  <button type="button" className="button button-small mt-2 bg-rose-50 text-rose-800"
+                    aria-label={'Excluir entrega DAV ' + item.dav} onClick={() => askToRemove(item)}>
+                    <Trash2 size={15} aria-hidden="true" /> Excluir entrega
+                  </button>
                 )}
                 {item.status !== 'Entregue' && (
                   <div className="mt-2.5 flex flex-wrap gap-2.5">

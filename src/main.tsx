@@ -1,3 +1,5 @@
+import { Admin } from './Admin'
+import { ShieldCheck } from 'lucide-react'
 import { Banco } from './Banco'
 import { EntregasCloud } from './EntregasCloud'
 import { useContext } from 'react'
@@ -15,25 +17,35 @@ import { Deliveries } from './Deliveries'
 import { Financeiro } from './Financeiro'
 import type { UpdateDelivery } from './Deliveries'
 import { nextId, readStore, storeKey } from './model'
-import type { DeliveryDraft } from './model'
+import type { Delivery, DeliveryDraft } from './model'
 import type { WorkspaceProps } from './workspace'
 import './styles.css'
 
-const tabs = [
+const allTabs = [
   { id: 'estoque', label: 'Estoque', title: 'Acompanhamento de estoque', subtitle: 'Alertas calculados pelo estoque físico.', icon: BellRing },
   { id: 'entregas', label: 'Entregas', title: 'Entregas', subtitle: '', icon: Truck },
   { id: 'tintometria', label: 'Tintometria', title: 'Orçamento tintométrico', subtitle: '', icon: FlaskConical },
   { id: 'orcamentos', label: 'Orçamentos', title: 'Orçamentos e pedidos', subtitle: '', icon: ReceiptText },
   { id: 'integracoes', label: 'Integrações', title: 'Integrações', subtitle: '', icon: Plug },
   { id: 'financeiro', label: 'Financeiro', title: 'Painel financeiro', subtitle: 'Acompanhe as despesas fixas e variáveis por mês.', icon: Wallet },
+  { id: 'admin', label: 'Admin', title: 'Equipe e acessos', subtitle: 'Cadastre vendedores e defina o que cada pessoa pode fazer.', icon: ShieldCheck },
 ] as const
 
 const CloudWorkspace = lazy(() => import('./CloudWorkspace'))
 const cloudUrl = import.meta.env.VITE_SUPABASE_URL?.trim() ?? ''
 const cloudKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? ''
 
-function App({ store, setStore, storageNote, connectionActions, financeStorageScope, readFinanceMonth }: WorkspaceProps) {
+function App({ role, store, setStore, storageNote, connectionActions, financeStorageScope, readFinanceMonth }: WorkspaceProps) {
   const banco = useContext(Banco)
+  const tabs = allTabs.filter(({ id }) => {
+    switch (role) {
+      case 'admin': return true
+      case 'vendedor': return ['estoque', 'orcamentos', 'tintometria'].includes(id)
+      case 'consulta': return id === 'estoque'
+      case 'entregas': return id === 'entregas'
+      default: return id !== 'admin' // demonstração local, sem contas reais
+    }
+  })
   const [noturno, setNoturno] = useState(() => {
     try {
       const salvo = localStorage.getItem('estoquecontrol.tema')
@@ -154,6 +166,12 @@ function App({ store, setStore, storageNote, connectionActions, financeStorageSc
     setMessage(`DAV ${draft.dav} cadastrado em ${draft.region}.`)
   }
 
+  function deleteDelivery(item: Delivery) {
+    if (role !== 'admin') return
+    // Only remove the exact record reviewed, never a new delivery reusing its ID.
+    setStore(current => ({ ...current, deliveries: current.deliveries.filter(d => d !== item) }))
+  }
+
   const updateDelivery: UpdateDelivery = (id, changes) => {
     setStore((current) => ({
       ...current,
@@ -198,13 +216,13 @@ function App({ store, setStore, storageNote, connectionActions, financeStorageSc
             {tab.id === 'entregas' && <button type="button" className="button button-primary" onClick={() => setCreating(true)}><Plus size={18} aria-hidden="true" /> Nova entrega</button>}
           </div>
           <section id="panel-estoque" role="tabpanel" aria-labelledby="tab-estoque" hidden={tab.id !== 'estoque'}>
-            <Stock products={store.products} setMinimum={setMinimum} openIntegrations={() => {
+            <Stock readOnly={!!role && role !== 'admin'} products={store.products} setMinimum={setMinimum} openIntegrations={() => {
               irPara('integracoes')
               document.getElementById('tab-integracoes')?.focus()
             }} />
           </section>
           <section id="panel-entregas" role="tabpanel" aria-labelledby="tab-entregas" hidden={tab.id !== 'entregas'}>
-            {banco && import.meta.env.VITE_ENTREGAS_V2==='true' ? <EntregasCloud client={banco} active={tab.id==='entregas'} open={tab.id==='entregas'&&creating} close={()=>setCreating(false)}/> : <Deliveries deliveries={store.deliveries} create={createDelivery} update={updateDelivery} active={tab.id === 'entregas'} open={tab.id === 'entregas' && creating} close={() => setCreating(false)} />}
+            {tabs.some(t => t.id === 'entregas') && (banco && role === 'admin' && import.meta.env.VITE_ENTREGAS_V2==='true' ? <EntregasCloud client={banco} active={tab.id==='entregas'} open={tab.id==='entregas'&&creating} close={()=>setCreating(false)}/> : <Deliveries remove={role === 'admin' ? deleteDelivery : undefined} deliveries={store.deliveries} create={createDelivery} update={updateDelivery} active={tab.id === 'entregas'} open={tab.id === 'entregas' && creating} close={() => setCreating(false)} />)}
           </section>
           <section id="panel-tintometria" role="tabpanel" aria-labelledby="tab-tintometria" hidden={tab.id !== 'tintometria'}>
             {tab.id === 'tintometria' && <Tintometria key={edicao?.id ?? 'nova'} pedidos={store.pedidos} pedido={destino} edicao={edicao}
@@ -214,7 +232,7 @@ function App({ store, setStore, storageNote, connectionActions, financeStorageSc
             {tab.id === 'orcamentos' && <>
               <div className="panel p-4"><SeletorPedido pedidos={store.pedidos} pedido={pedido} selecionar={selecionarPedido} novo={novoPedido}/></div>
               {pedido && <Orcamento key={pedido.id} pedido={pedido} atualizar={atualizarPedido}
-                reabrir={reabrirPedido} excluirPedido={excluirPedidoFechado}
+                reabrir={reabrirPedido} excluirPedido={!role || role === 'admin' ? excluirPedidoFechado : undefined}
                 adicionar={() => irPara('tintometria')} editar={item => { editarItem(item.id); irPara('tintometria') }}
                 fechar={() => { atualizarPedido(p => ({...p, fechado: true})); setMessage('Pedido #' + pedido.id + ' fechado.') }} />}
             </>}
@@ -232,6 +250,9 @@ function App({ store, setStore, storageNote, connectionActions, financeStorageSc
               </p>}
             </article>
           </section>
+          {role === 'admin' && banco && <section id="panel-admin" role="tabpanel" aria-labelledby="tab-admin" hidden={tab.id !== 'admin'}>
+            {tab.id === 'admin' && <Admin client={banco} />}
+          </section>}
           <section id="panel-financeiro" role="tabpanel" aria-labelledby="tab-financeiro" hidden={tab.id !== 'financeiro'}>
             {tab.id === 'financeiro' && <Financeiro scope={financeStorageScope} readMonth={readFinanceMonth} />}
           </section>
