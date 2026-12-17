@@ -5,3 +5,7 @@ dist/
 .env
 .env.*
 !.env.example
+
+/PLANO-ASTRA.md
+/Receitas Coral/
+/Integração Coral.pdf

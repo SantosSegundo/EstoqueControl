@@ -28,6 +28,13 @@ export type Product = {
 }
 
 export type DeliveryDraft = {
+  items?: {code:string;name:string;quantity:number}[]
+  cliente?: string
+  originalAddress?: string
+  requestId?: string
+  concluida?: string
+  responsavel?: string
+  versao?: number
   customer: string
   dav: string
   address: string

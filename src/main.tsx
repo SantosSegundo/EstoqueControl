@@ -1,3 +1,6 @@
+import { Banco } from './Banco'
+import { EntregasCloud } from './EntregasCloud'
+import { useContext } from 'react'
 import { lazy, StrictMode, Suspense, useEffect, useLayoutEffect, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -19,7 +22,7 @@ import './styles.css'
 const tabs = [
   { id: 'estoque', label: 'Estoque', title: 'Acompanhamento de estoque', subtitle: 'Alertas calculados pelo estoque físico.', icon: BellRing },
   { id: 'entregas', label: 'Entregas', title: 'Entregas', subtitle: '', icon: Truck },
-  { id: 'tintometria', label: 'Tintometria', title: 'Orçamento tintométrico', subtitle: 'Simulador local com receitas e preços fictícios.', icon: FlaskConical },
+  { id: 'tintometria', label: 'Tintometria', title: 'Orçamento tintométrico', subtitle: '', icon: FlaskConical },
   { id: 'orcamentos', label: 'Orçamentos', title: 'Orçamentos e pedidos', subtitle: '', icon: ReceiptText },
   { id: 'integracoes', label: 'Integrações', title: 'Integrações', subtitle: '', icon: Plug },
   { id: 'financeiro', label: 'Financeiro', title: 'Painel financeiro', subtitle: 'Acompanhe as despesas fixas e variáveis por mês.', icon: Wallet },
@@ -30,6 +33,7 @@ const cloudUrl = import.meta.env.VITE_SUPABASE_URL?.trim() ?? ''
 const cloudKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? ''
 
 function App({ store, setStore, storageNote, connectionActions, financeStorageScope, readFinanceMonth }: WorkspaceProps) {
+  const banco = useContext(Banco)
   const [noturno, setNoturno] = useState(() => {
     try {
       const salvo = localStorage.getItem('estoquecontrol.tema')
@@ -89,7 +93,7 @@ function App({ store, setStore, storageNote, connectionActions, financeStorageSc
   }
 
   function salvarMistura(receita: Receita, cotacao: Resultado, precoUnitario: number) {
-    if (!destino) return
+    if (!destino || destino.itens.some(i=>i.id!==edicao?.id && !!i.cotacao.baseSku!==!!cotacao.baseSku)) return
     const item: Mistura = { id: edicao?.id ?? crypto.randomUUID(), receita, cotacao, precoUnitario }
     atualizarPedido(p => ({ ...p, itens: edicao ? p.itens.map(i => i.id === edicao.id ? item : i) : [...p.itens, item] }))
     setMessage(edicao ? 'Mistura atualizada no pedido #' + destino.id + '.' :
@@ -153,7 +157,7 @@ function App({ store, setStore, storageNote, connectionActions, financeStorageSc
   const updateDelivery: UpdateDelivery = (id, changes) => {
     setStore((current) => ({
       ...current,
-      deliveries: current.deliveries.map((delivery) => delivery.id === id ? { ...delivery, ...changes } : delivery),
+      deliveries: current.deliveries.map((delivery) => delivery.id === id ? { ...delivery, ...changes, ...(changes.status === "Entregue" ? {concluida:new Date().toISOString()} : {}) } : delivery),
     }))
   }
 
@@ -200,7 +204,7 @@ function App({ store, setStore, storageNote, connectionActions, financeStorageSc
             }} />
           </section>
           <section id="panel-entregas" role="tabpanel" aria-labelledby="tab-entregas" hidden={tab.id !== 'entregas'}>
-            <Deliveries deliveries={store.deliveries} create={createDelivery} update={updateDelivery} active={tab.id === 'entregas'} open={tab.id === 'entregas' && creating} close={() => setCreating(false)} />
+            {banco && import.meta.env.VITE_ENTREGAS_V2==='true' ? <EntregasCloud client={banco} active={tab.id==='entregas'} open={tab.id==='entregas'&&creating} close={()=>setCreating(false)}/> : <Deliveries deliveries={store.deliveries} create={createDelivery} update={updateDelivery} active={tab.id === 'entregas'} open={tab.id === 'entregas' && creating} close={() => setCreating(false)} />}
           </section>
           <section id="panel-tintometria" role="tabpanel" aria-labelledby="tab-tintometria" hidden={tab.id !== 'tintometria'}>
             {tab.id === 'tintometria' && <Tintometria key={edicao?.id ?? 'nova'} pedidos={store.pedidos} pedido={destino} edicao={edicao}

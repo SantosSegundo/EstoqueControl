@@ -1,3 +1,4 @@
+import { Banco } from './Banco'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ComponentType, FormEvent, ReactNode } from 'react'
 import { createClient } from '@supabase/supabase-js'
@@ -309,6 +310,7 @@ function SharedStore({ client, Workspace, signOut, authError, userId }: {
         {recovery}
       </div>}
       <div inert={!!draft || loading}>
+        <Banco.Provider value={client}>
         <Workspace store={draft?.payload ?? row.payload} setStore={setStore} storageNote="Dados compartilhados via Supabase." financeStorageScope={userId} readFinanceMonth={readFinanceMonth}
           connectionActions={
             <>
@@ -318,7 +320,7 @@ function SharedStore({ client, Workspace, signOut, authError, userId }: {
               </button>
               {signOutButton}
             </>
-          } />
+          } /></Banco.Provider>
       </div>
     </>
   )

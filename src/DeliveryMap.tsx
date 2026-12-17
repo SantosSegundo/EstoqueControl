@@ -1,10 +1,11 @@
+import { EntregaDados } from './EntregaDados'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { KeyRound, MapPin, Route, Store, Truck } from 'lucide-react'
 import mapboxgl from 'mapbox-gl'
 import type { GeoJSONSource } from 'mapbox-gl'
 import 'mapbox-gl/dist/mapbox-gl.css'
-import { deliveryBase, deliveryCenters, deliveryVehicles, regions } from './model'
+import { deliveryBase, deliveryVehicles } from './model'
 import type { Coordinates, Delivery, DeliveryVehicle } from './model'
 import type { UpdateDelivery } from './Deliveries'
 import { fetchDeliveryRoute, fetchTravelEstimates } from './mapboxRouting'
@@ -128,6 +129,10 @@ export default function DeliveryMap({ deliveries, update }: { deliveries: Delive
     setPending('')
   }
 
+  useEffect(()=>{
+    if(analysis && analysis.key!==key && hasRouteStops) void calculate()
+  },[key,analysis])
+
   function placePin(coordinates: Coordinates) {
     if (!assigning) return
     cancelAnalysis()
@@ -227,7 +232,7 @@ export default function DeliveryMap({ deliveries, update }: { deliveries: Delive
                       return <li key={item.id} className="flex flex-wrap items-start justify-between gap-2 py-2">
                         <div className="min-w-0 wrap-anywhere"><strong>{position}{item.customer} · DAV {item.dav}</strong>
                           <p className="text-slate-600">{item.region}{item.time && ` · Combinado às ${item.time}`}</p>
-                          <p className="text-slate-600">{item.address}</p>
+                          <EntregaDados item={item}/>
                         </div>
                         {!item.coordinates ? <span className="text-slate-600">Sem ponto no mapa</span>
                           : arrival !== undefined ? <strong className="tabular-nums">{arrivalLabel(departure, arrival)}</strong>
@@ -262,12 +267,12 @@ function MapCanvas({ token, deliveries, routes, onPick }: {
       return
     }
     const bounds = new mapboxgl.LngLatBounds().extend(deliveryBase.coordinates)
-    regions.forEach((region) => bounds.extend(deliveryCenters[region]))
+    for(const item of deliveries) if(item.coordinates)bounds.extend(item.coordinates)
     let instance: mapboxgl.Map
     try {
       instance = new mapboxgl.Map({
         container: target, accessToken: token, style: 'mapbox://styles/mapbox/streets-v12',
-        bounds, fitBoundsOptions: { padding: 52 }, maxZoom: 19,
+        bounds, fitBoundsOptions: { padding: 52, maxZoom: 14 }, maxZoom: 19,
       })
     } catch {
       setError('O navegador não conseguiu iniciar o mapa.')
@@ -314,12 +319,7 @@ function MapCanvas({ token, deliveries, routes, onPick }: {
 
   useEffect(() => {
     if (!map) return
-    const markers = regions.map((region) => {
-      const element = document.createElement('span')
-      element.className = 'delivery-map-city'
-      element.textContent = region.split(' - ')[0]
-      return new mapboxgl.Marker({ element, anchor: 'bottom' }).setLngLat(deliveryCenters[region]).addTo(map)
-    })
+    const markers:mapboxgl.Marker[]=[]
     const baseMarker = document.createElement('span')
     baseMarker.className = 'delivery-map-city'
     baseMarker.dataset.origin = 'true'
