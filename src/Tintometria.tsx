@@ -107,7 +107,7 @@ export function Tintometria({
   const marcas = ['Suvinil', 'Coral', 'Iquine']
   const marca = escolhas.marca ?? 'Coral'
   const real = marca === 'Coral' && !!banco && import.meta.env.VITE_CORAL === 'true'
-  const consultar = marca === 'Coral' && !real && !edicao
+  const consultar = marca === 'Coral' && !real && (!edicao || !!edicao.cotacao.baseSku)
   const [busca, buscar] = useState(edicao?.receita.cor ?? '')
   const [pagina, paginar] = useState(0)
   const [tentativa, repetir] = useState(0)
@@ -210,7 +210,7 @@ export function Tintometria({
         ))}
         <span className="self-center text-sm">{consultar ? 'Catálogo Coral' : real ? 'Consulta InfoBrasil' : 'Simulação'}</span>
       </div>
-      {consultar ? (banco ? <CatalogoCoral banco={banco}/> : <p>Entre na conta da loja para consultar as cores Coral.</p>) : <>
+      {consultar ? (banco ? <CatalogoCoral banco={banco} {...{pedido,pedidos,selecionar,novo,salvar,edicao,cancelar}}/> : <p>Entre na conta da loja para consultar as cores Coral.</p>) : <>
       {real && (
         <div className="mb-3 flex gap-2">
           <input

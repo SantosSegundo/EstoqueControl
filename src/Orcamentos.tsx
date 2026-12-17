@@ -110,7 +110,7 @@ export function Orcamento({
                 </h3>
                 <p>
                   {item.cotacao.quantidade} × {item.receita.embalagem} · Base {item.cotacao.base} ·{' '}
-                  {dinheiro(item.precoUnitario)} por lata
+                  {dinheiro(item.precoUnitario)} por lata{item.cotacao.baseSku && " (média)"}
                 </p>
                 <details className="mt-1 text-sm">
                   <summary>Composição da mistura</summary>

@@ -88,3 +88,13 @@ test('importação mantém código, dose e alternativa para cor sem nome', () =>
   cols[11] = '-1'
   assert.throws(() => parse(cols.join(';')))
 })
+
+import { tabela } from './precos.mjs'
+test('associa produto, base e tamanho exatos e exclui variantes e códigos duplicados',()=>{
+ const row={PRO_CODIGO:'1',PRO_DESCRICAO:'CORAL RENDE MUITO TINTING 16LT BASE PM',MAR_DESCRICAO:'CORAL',PRO_UNIDADE:'UN',PRECO:1,EST_ATUAL:2}
+ const p={...row,PRO_CODIGO:'2',PRO_UNIDADE:'ML',PRO_DESCRICAO:'CORAL ACOTONE TESTE AB1 ML',PRECO:0.1234}
+ const t=tabela([row,p,{...row,PRO_DESCRICAO:row.PRO_DESCRICAO+' (TESTE)'}])
+ assert.equal(t.bases['RENDE MUITO'].PM['16000 ml'].sku,'1')
+ assert.equal(t.pigmentos.AB1.preco,0.1234)
+ assert.equal(tabela([p,p]).pigmentos.AB1,null)
+})

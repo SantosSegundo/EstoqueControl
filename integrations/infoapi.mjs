@@ -1,3 +1,4 @@
+import { tabela } from './precos.mjs'
 import { pathToFileURL } from 'node:url'
 
 const defaultInfoApi = 'https://info-api.infobrasilsistemas.com.br'
@@ -46,6 +47,7 @@ async function requestJson(fetcher, base, path, { method = 'GET', headers, body 
     error.status = response.status
     throw error
   }
+  if(response.status===204)return {data:null,headers:response.headers}
   try {
     return { data: await response.json(), headers: response.headers }
   } catch {
@@ -84,7 +86,7 @@ function mapProduct(row) {
   return { id, name, brand: brand || 'Sem marca', physical, provision: null }
 }
 
-export async function readStock(env, fetcher = fetch) {
+export async function readStock(env, fetcher = fetch, coral) {
   const storeId = required(env, 'INFOAPI_STORE_ID')
   if (!/^[1-9]\d*$/.test(storeId)) throw new Error('Informe o código numérico da filial em INFOAPI_STORE_ID.')
   const base = serviceUrl(env.INFOAPI_URL ?? defaultInfoApi, 'a InfoAPI')
@@ -133,6 +135,7 @@ export async function readStock(env, fetcher = fetch) {
 
     if (!Array.isArray(data)) throw new Error('A resposta de produtos não contém a lista esperada.')
     for (const row of data) {
+      if(coral && row.MAR_DESCRICAO?.trim()==='CORAL')coral.push(row)
       const product = mapProduct(row)
       if (products.has(product.id)) throw new Error('A InfoAPI retornou um código de produto repetido.')
       products.set(product.id, product)
@@ -144,7 +147,8 @@ export async function readStock(env, fetcher = fetch) {
 }
 
 export async function syncStock(env, publish, fetcher = fetch) {
-  const stock = await readStock(env, fetcher)
+  const coral = []
+  const stock = await readStock(env, fetcher,coral)
   if (!publish) return { produtos: stock.p_produtos.length }
 
   const base = serviceUrl(required(env, 'SUPABASE_URL'), 'o Supabase')
@@ -155,6 +159,12 @@ export async function syncStock(env, publish, fetcher = fetch) {
   })
   if (typeof data?.aplicado !== 'boolean' || !Number.isSafeInteger(data.produtos)) {
     throw new Error('O Supabase não retornou a confirmação esperada.')
+  }
+  if (data.aplicado && coral.length){
+    const itens=tabela(coral)
+    await requestJson(fetcher,base,'/rest/v1/rpc/coral_atualizar',{
+      method:'POST',headers:{apikey:key},body:{itens,observado:stock.p_observado_em}
+    })
   }
   return data
 }

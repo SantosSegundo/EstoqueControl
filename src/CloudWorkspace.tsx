@@ -222,6 +222,17 @@ function SharedStore({ client, Workspace, signOut, authError, userId }: {
     return () => { operation.current?.abort(); operation.current = null }
   }, [load])
 
+  useEffect(() => {
+    if (draft || conflict || !row) return
+    const timer = setInterval(async () => {
+      if (operation.current || document.hidden) return
+      const { data } = await client.from('estoquecontrol_loja').select(columns)
+        .eq('id','loja').gt('revision',row.revision).maybeSingle<CloudRow>()
+      if (data && !operation.current) setRow(current => current === row ? data : current)
+    }, 120000)
+    return () => clearInterval(timer)
+  }, [client, row, draft, conflict])
+
   async function persist(change: Draft) {
     if (operation.current) return
     const controller = new AbortController()
