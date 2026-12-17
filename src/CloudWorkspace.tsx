@@ -9,15 +9,17 @@ import { createEmptyStore, readStore } from './model'
 import type { Store } from './model'
 import { decodeFinanceMonth } from './finance'
 import type { ReadFinanceMonth } from './finance'
-import type { ChangeStore, Role, WorkspaceProps } from './workspace'
+import type { ChangeStore, Permissions, Role, WorkspaceProps } from './workspace'
+import { loginEmail, STAFF_DOMAIN } from './access'
 
-type CloudRow = { funcao: Role; payload: Store | null; revision: number; write_id: string | null }
-type Draft = { funcao: Role; payload: Store; revision: number; writeId: string }
+type CloudRow = { permissoes?: Permissions; funcao: Role; payload: Store | null; revision: number; write_id: string | null }
+type Mutation = { kind: 'minimum'; id: string; minimum: number } | { kind: 'delete'; id: number }
+type Draft = { mutation?: Mutation; funcao: Role; payload: Store; revision: number; writeId: string }
 const columns = 'payload, revision, write_id'
 
 function painel(value: unknown): CloudRow | null {
   const row = value as CloudRow | null
-  if (!row || !['admin', 'vendedor', 'consulta', 'entregas'].includes(row.funcao)) return null
+  if (!row || !['admin', 'vendedor', 'consulta', 'entregas', 'estoque', 'gerente', 'admin_operacional'].includes(row.funcao)) return null
   return row
 }
 
@@ -87,6 +89,29 @@ function AuthenticatedWorkspace({ client, Workspace }: { client: SupabaseClient;
   const [working, setWorking] = useState(false)
   const [recovering, setRecovering] = useState(false)
   const [settingPassword, setSettingPassword] = useState(false)
+  const [access, setAccess] = useState<{uid: string; state: 'required' | 'ok' | 'error'}>()
+  const uid = session?.user.id
+  const checkAccess = useCallback(async (signal?: AbortSignal) => {
+    if (!uid) return
+    try {
+      const request = client.rpc('estoquecontrol_estado_acesso')
+      const { data, error } = await (signal ? request.abortSignal(signal) : request)
+      if (signal?.aborted) return
+      if (error || typeof data?.trocar_senha !== 'boolean') throw Error()
+      setAccess({uid, state: data.trocar_senha ? 'required' : 'ok'})
+      return data.trocar_senha
+    } catch {
+      if (!signal?.aborted) setAccess({uid, state: 'error'})
+    }
+  }, [client, uid])
+
+  useEffect(() => {
+    const ctl = new AbortController()
+    if (!uid) setAccess(undefined)
+    else void checkAccess(ctl.signal)
+    return () => ctl.abort()
+  }, [uid, checkAccess])
+  const accessState = access?.uid === uid ? access?.state : undefined
 
   useEffect(() => {
     const { data } = client.auth.onAuthStateChange((event, current) => {
@@ -106,8 +131,16 @@ function AuthenticatedWorkspace({ client, Workspace }: { client: SupabaseClient;
     setFeedback('')
     setWorking(true)
     try {
-      const email = String(form.get('email') ?? '').trim()
+      const email = loginEmail(String(form.get('email') ?? ''))
+      if (!email) {
+        setAuthError('Confira o usuário ou e-mail e a senha.')
+        return
+      }
       if (recovering) {
+        if (email.endsWith(STAFF_DOMAIN)) {
+          setFeedback('Se você usa nome de usuário, peça uma nova senha temporária ao proprietário.')
+          return
+        }
         const { error } = await client.auth.resetPasswordForEmail(email, {
           redirectTo: window.location.origin + window.location.pathname,
         })
@@ -119,7 +152,7 @@ function AuthenticatedWorkspace({ client, Workspace }: { client: SupabaseClient;
         email,
         password: String(form.get('password') ?? ''),
       })
-      if (error) setAuthError('Não foi possível entrar. Confira o e-mail e a senha da sua conta.')
+      if (error) setAuthError('Não foi possível entrar. Confira o usuário ou e-mail e a senha.')
     } catch {
       setAuthError('Não foi possível acessar o Supabase. Confira sua conexão.')
     } finally {
@@ -143,6 +176,11 @@ function AuthenticatedWorkspace({ client, Workspace }: { client: SupabaseClient;
         setAuthError('O Supabase não aceitou a senha. Tente usar uma senha diferente com pelo menos oito caracteres.')
         return
       }
+      const required = await checkAccess()
+      if (required === true) {
+        setAuthError('A troca ainda não foi concluída. Escolha uma senha diferente da temporária.')
+        return
+      }
       setSettingPassword(false)
     } catch {
       setAuthError('Não foi possível salvar a senha. Confira a conexão.')
@@ -155,21 +193,32 @@ function AuthenticatedWorkspace({ client, Workspace }: { client: SupabaseClient;
     setAuthError('')
     const { error } = await client.auth.signOut({ scope: 'local' })
     if (error) setAuthError('Não foi possível encerrar a sessão. Tente novamente.')
+    else { setAccess(undefined); setSettingPassword(false) }
   }
 
   if (session === undefined) return <Gate title="EstoqueControl"><p role="status">Verificando sessão…</p></Gate>
-  if (session && settingPassword) return <Gate title="Defina sua senha">
+  if (session && (settingPassword || accessState === 'required')) return <Gate title="Defina sua senha">
+    {accessState === 'required' && <p>Troque a senha temporária para liberar o acesso ao painel.</p>}
     <form className="grid gap-4" onSubmit={definePassword}>
       <label className="form-label">Nova senha<input className="field" type="password" name="password" minLength={8} autoComplete="new-password" required /></label>
       <label className="form-label">Confirmar senha<input className="field" type="password" name="confirm" minLength={8} autoComplete="new-password" required /></label>
       {authError && <p className="form-error" role="alert">{authError}</p>}
       <button className="button button-primary disabled:opacity-50" disabled={working} type="submit">{working ? 'Salvando…' : 'Salvar senha'}</button>
     </form>
+    <button type="button" className="button button-secondary" onClick={signOut} disabled={working}>Sair</button>
   </Gate>
-  if (session) return <SharedStore key={session.user.id} userId={session.user.id} client={client} Workspace={Workspace} signOut={signOut} authError={authError} />
+  if (session && accessState !== 'ok') return <Gate title="EstoqueControl">
+    {accessState === 'error' ? <>
+      <p role="alert">Não foi possível conferir o acesso à conta.</p>
+      <button type="button" className="button button-primary" onClick={() => { setAccess(undefined); void checkAccess() }}>Tentar novamente</button>
+    </> : <p role="status">Verificando acesso…</p>}
+    <button type="button" className="button button-secondary" onClick={signOut}>Sair</button>
+  </Gate>
+  if (session) return <SharedStore onAccessChanged={() => { void checkAccess() }} key={session.user.id} userId={session.user.id} client={client} Workspace={Workspace} signOut={signOut} authError={authError} />
   return <Gate title={recovering ? 'Redefinir senha' : 'Entrar no EstoqueControl'}>
     <form className="grid gap-4" onSubmit={submitLogin}>
-      <label className="form-label">E-mail<input className="field" type="email" name="email" autoComplete="username" required /></label>
+      <label className="form-label">{recovering ? 'E-mail' : 'Usuário ou e-mail'}<input className="field" type={recovering ? 'email' : 'text'} name="email" autoCapitalize="none" spellCheck={false} autoComplete="username" maxLength={254} required /></label>
+      {recovering && <p className="text-sm text-slate-600">Se você usa nome de usuário, peça uma nova senha temporária ao proprietário.</p>}
       {!recovering && <label className="form-label">Senha<input className="field" type="password" name="password" autoComplete="current-password" required /></label>}
       {authError && <p className="form-error" role="alert">{authError}</p>}
       {feedback && <p role="status">{feedback}</p>}
@@ -185,7 +234,8 @@ function AuthenticatedWorkspace({ client, Workspace }: { client: SupabaseClient;
   </Gate>
 }
 
-function SharedStore({ client, Workspace, signOut, authError, userId }: {
+function SharedStore({ client, Workspace, signOut, authError, userId, onAccessChanged }: {
+  onAccessChanged: () => void
   userId: string
   client: SupabaseClient; Workspace: ComponentType<WorkspaceProps>; signOut: () => Promise<void>; authError: string
 }) {
@@ -194,6 +244,8 @@ function SharedStore({ client, Workspace, signOut, authError, userId }: {
     if (error) throw new Error('Não foi possível consultar o financeiro.')
     return decodeFinanceMonth(data,month)
   },[client])
+  const accessChange = useRef(onAccessChanged)
+  accessChange.current = onAccessChanged
   const [row, setRow] = useState<CloudRow | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -214,7 +266,10 @@ function SharedStore({ client, Workspace, signOut, authError, userId }: {
       if (controller.signal.aborted) return
       if (error) throw error
       setRow(painel(data))
-      if (!painel(data)) setProblem('Acesso não liberado. Peça ao responsável para conferir seu cadastro e vincular sua conta.')
+      if (!painel(data)) {
+        accessChange.current()
+        setProblem('Acesso não liberado. Peça ao responsável para conferir seu cadastro e vincular sua conta.')
+      }
       setDraft(undefined)
       setConflict(false)
       setSaved(false)
@@ -241,7 +296,7 @@ function SharedStore({ client, Workspace, signOut, authError, userId }: {
       const { data, error } = await readPanel(client, row).abortSignal(controller.signal)
       if (error || controller.signal.aborted || operation.current || data?.inalterado) return
       const next = painel(data)
-      if (!next) setProblem('O acesso à loja foi suspenso. Consulte o responsável.')
+      if (!next) { accessChange.current(); setProblem('O acesso à loja foi suspenso. Consulte o responsável.') }
       setRow(current => current === row ? next : current)
     }
     const timer = setInterval(refresh, row.funcao === 'admin' ? 120000 : 30000)
@@ -263,7 +318,13 @@ function SharedStore({ client, Workspace, signOut, authError, userId }: {
     setSaved(false)
     try {
       const owner = change.funcao === 'admin'
-      const { data, error } = owner
+      const mutation = change.mutation
+      const args = { p_revisao: change.revision, p_escrita: change.writeId }
+      const { data, error } = mutation?.kind === 'minimum'
+        ? await client.rpc('estoquecontrol_ajustar_minimo', { ...args, p_produto_id: mutation.id, p_minimo: mutation.minimum }).abortSignal(controller.signal)
+        : mutation?.kind === 'delete'
+          ? await client.rpc('estoquecontrol_excluir_entrega', { ...args, p_id: mutation.id }).abortSignal(controller.signal)
+          : owner
         ? await client.from('estoquecontrol_loja').update({ payload: change.payload, write_id: change.writeId })
           .eq('id', 'loja').eq('revision', change.revision)
           .select(columns).abortSignal(controller.signal).maybeSingle()
@@ -276,6 +337,7 @@ function SharedStore({ client, Workspace, signOut, authError, userId }: {
       if (error?.code === '42501') {
         setRow(null)
         setDraft(undefined)
+        accessChange.current()
         setProblem('Seu acesso mudou. Recarregue para consultar as permissões atuais.')
         return
       }
@@ -291,7 +353,8 @@ function SharedStore({ client, Workspace, signOut, authError, userId }: {
         if (!fresh || fresh.funcao !== change.funcao) {
           setRow(null)
           setDraft(undefined)
-          setProblem('Seu acesso mudou. Recarregue para consultar as permissões atuais.')
+          accessChange.current()
+        setProblem('Seu acesso mudou. Recarregue para consultar as permissões atuais.')
           return
         }
         if (fresh.write_id !== change.writeId) {
@@ -313,9 +376,10 @@ function SharedStore({ client, Workspace, signOut, authError, userId }: {
     }
   }
 
-  function save(payload: Store) {
-    if (!row || row.funcao === 'consulta' || draft || operation.current) return
-    void persist({ funcao: row.funcao, payload, revision: row.revision, writeId: crypto.randomUUID() })
+  function save(payload: Store, mutation?: Mutation) {
+    if (!row || draft || operation.current) return
+    if (!mutation && !['admin', 'vendedor', 'entregas'].includes(row.funcao)) return
+    void persist({ mutation, funcao: row.funcao, payload, revision: row.revision, writeId: crypto.randomUUID() })
   }
 
   const setStore: ChangeStore = (update) => {
@@ -359,7 +423,14 @@ function SharedStore({ client, Workspace, signOut, authError, userId }: {
       </div>}
       <div inert={!!draft || loading}>
         <Banco.Provider value={client}>
-        <Workspace key={row.funcao} role={row.funcao} store={draft?.payload ?? row.payload} setStore={setStore} storageNote="Dados compartilhados via Supabase." financeStorageScope={userId} readFinanceMonth={row.funcao === 'admin' ? readFinanceMonth : undefined}
+        <Workspace key={row.funcao + JSON.stringify(row.permissoes ?? {})} role={row.funcao} permissions={row.permissoes}
+          changeMinimum={row.permissoes?.ajustar_minimo ? (id, minimum) => {
+            if (row.payload) save({ ...row.payload, products: row.payload.products.map(p => p.id === id ? { ...p, minimum } : p) }, { kind: 'minimum', id, minimum })
+          } : undefined}
+          removeDelivery={row.permissoes?.excluir_entregas ? id => {
+            if (row.payload) save({ ...row.payload, deliveries: row.payload.deliveries.filter(d => d.id !== id) }, { kind: 'delete', id })
+          } : undefined}
+          store={draft?.payload ?? row.payload} setStore={setStore} storageNote="Dados compartilhados via Supabase." financeStorageScope={userId} readFinanceMonth={row.funcao === 'admin' || row.permissoes?.ler_financeiro ? readFinanceMonth : undefined}
           connectionActions={
             <>
               <span className="demo-pill" role="status"><Cloud size={15} aria-hidden="true" /> {saved ? 'Salvo no Supabase' : 'Supabase conectado'}</span>

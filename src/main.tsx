@@ -35,17 +35,23 @@ const CloudWorkspace = lazy(() => import('./CloudWorkspace'))
 const cloudUrl = import.meta.env.VITE_SUPABASE_URL?.trim() ?? ''
 const cloudKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() ?? ''
 
-function App({ role, store, setStore, storageNote, connectionActions, financeStorageScope, readFinanceMonth }: WorkspaceProps) {
+function App({ role, permissions, changeMinimum, removeDelivery, store, setStore, storageNote, connectionActions, financeStorageScope, readFinanceMonth }: WorkspaceProps) {
   const banco = useContext(Banco)
   const tabs = allTabs.filter(({ id }) => {
     switch (role) {
       case 'admin': return true
       case 'vendedor': return ['estoque', 'orcamentos', 'tintometria'].includes(id)
-      case 'consulta': return id === 'estoque'
+      case 'consulta':
+      case 'estoque': return id === 'estoque'
+      case 'gerente':
+      case 'admin_operacional': return id === 'estoque' ||
+        (id === 'financeiro' && !!permissions?.ler_financeiro) ||
+        (id === 'entregas' && !!permissions?.excluir_entregas)
       case 'entregas': return id === 'entregas'
       default: return id !== 'admin' // demonstração local, sem contas reais
     }
   })
+  const canEditDeliveries = !role || role === 'admin' || role === 'entregas'
   const [noturno, setNoturno] = useState(() => {
     try {
       const salvo = localStorage.getItem('estoquecontrol.tema')
@@ -151,6 +157,10 @@ function App({ role, store, setStore, storageNote, connectionActions, financeSto
   }
 
   function setMinimum(productId: string, minimum: number) {
+    if (role && role !== 'admin') {
+      changeMinimum?.(productId, minimum)
+      return
+    }
     setStore((current) => ({
       ...current,
       products: current.products.map((product) => product.id === productId ? { ...product, minimum } : product),
@@ -167,7 +177,7 @@ function App({ role, store, setStore, storageNote, connectionActions, financeSto
   }
 
   function deleteDelivery(item: Delivery) {
-    if (role !== 'admin') return
+    if (role !== 'admin') { removeDelivery?.(item.id); return }
     // Only remove the exact record reviewed, never a new delivery reusing its ID.
     setStore(current => ({ ...current, deliveries: current.deliveries.filter(d => d !== item) }))
   }
@@ -213,16 +223,16 @@ function App({ role, store, setStore, storageNote, connectionActions, financeSto
         <main className="page">
           <div className="page-heading">
             <div><h1>{tab.title}</h1>{tab.subtitle && <p>{tab.subtitle}</p>}</div>
-            {tab.id === 'entregas' && <button type="button" className="button button-primary" onClick={() => setCreating(true)}><Plus size={18} aria-hidden="true" /> Nova entrega</button>}
+            {tab.id === 'entregas' && canEditDeliveries && <button type="button" className="button button-primary" onClick={() => setCreating(true)}><Plus size={18} aria-hidden="true" /> Nova entrega</button>}
           </div>
           <section id="panel-estoque" role="tabpanel" aria-labelledby="tab-estoque" hidden={tab.id !== 'estoque'}>
-            <Stock readOnly={!!role && role !== 'admin'} products={store.products} setMinimum={setMinimum} openIntegrations={() => {
+            <Stock readOnly={!!role && role !== 'admin' && !changeMinimum} products={store.products} setMinimum={setMinimum} openIntegrations={!role || role === 'admin' ? () => {
               irPara('integracoes')
               document.getElementById('tab-integracoes')?.focus()
-            }} />
+            } : undefined} />
           </section>
           <section id="panel-entregas" role="tabpanel" aria-labelledby="tab-entregas" hidden={tab.id !== 'entregas'}>
-            {tabs.some(t => t.id === 'entregas') && (banco && role === 'admin' && import.meta.env.VITE_ENTREGAS_V2==='true' ? <EntregasCloud client={banco} active={tab.id==='entregas'} open={tab.id==='entregas'&&creating} close={()=>setCreating(false)}/> : <Deliveries remove={role === 'admin' ? deleteDelivery : undefined} deliveries={store.deliveries} create={createDelivery} update={updateDelivery} active={tab.id === 'entregas'} open={tab.id === 'entregas' && creating} close={() => setCreating(false)} />)}
+            {tabs.some(t => t.id === 'entregas') && (banco && role === 'admin' && import.meta.env.VITE_ENTREGAS_V2==='true' ? <EntregasCloud client={banco} active={tab.id==='entregas'} open={tab.id==='entregas'&&creating} close={()=>setCreating(false)}/> : <Deliveries readOnly={!canEditDeliveries} remove={role === 'admin' || removeDelivery ? deleteDelivery : undefined} deliveries={store.deliveries} create={createDelivery} update={updateDelivery} active={tab.id === 'entregas'} open={tab.id === 'entregas' && creating} close={() => setCreating(false)} />)}
           </section>
           <section id="panel-tintometria" role="tabpanel" aria-labelledby="tab-tintometria" hidden={tab.id !== 'tintometria'}>
             {tab.id === 'tintometria' && <Tintometria key={edicao?.id ?? 'nova'} pedidos={store.pedidos} pedido={destino} edicao={edicao}
@@ -254,7 +264,7 @@ function App({ role, store, setStore, storageNote, connectionActions, financeSto
             {tab.id === 'admin' && <Admin client={banco} />}
           </section>}
           <section id="panel-financeiro" role="tabpanel" aria-labelledby="tab-financeiro" hidden={tab.id !== 'financeiro'}>
-            {tab.id === 'financeiro' && <Financeiro scope={financeStorageScope} readMonth={readFinanceMonth} />}
+            {tab.id === 'financeiro' && <Financeiro readOnly={!!role && role !== 'admin'} scope={financeStorageScope} readMonth={readFinanceMonth} />}
           </section>
         </main>
       </div>

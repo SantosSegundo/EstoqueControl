@@ -25,6 +25,7 @@ export function Deliveries({
   deliveries,
   create,
   remove,
+  readOnly = false,
   update,
   active,
   open,
@@ -38,6 +39,7 @@ export function Deliveries({
   client?: SupabaseClient
   deliveries: Delivery[]
   remove?: (item: Delivery) => void
+  readOnly?: boolean
   create: (draft: DeliveryDraft) => void | Promise<boolean>
   update: UpdateDelivery
   active: boolean
@@ -63,16 +65,17 @@ export function Deliveries({
   function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
     event.preventDefault()
-    const current = views.findIndex(({ id }) => id === view)
+    const tabs = views.filter(({id}) => !readOnly || id !== 'map')
+    const current = tabs.findIndex(({ id }) => id === view)
     const offset = event.key === 'ArrowLeft' ? -1 : 1
     const index =
       event.key === 'Home'
         ? 0
         : event.key === 'End'
-          ? views.length - 1
-          : (current + offset + views.length) % views.length
-    setView(views[index].id)
-    document.getElementById(`delivery-tab-${views[index].id}`)?.focus()
+          ? tabs.length - 1
+          : (current + offset + tabs.length) % tabs.length
+    setView(tabs[index].id)
+    document.getElementById(`delivery-tab-${tabs[index].id}`)?.focus()
   }
 
   return (
@@ -83,7 +86,7 @@ export function Deliveries({
         aria-label="Organização das entregas"
         onKeyDown={onTabKey}
       >
-        {views.map(({ id, label, icon: Icon }) => (
+        {views.filter(({id}) => !readOnly || id !== 'map').map(({ id, label, icon: Icon }) => (
           <button
             key={id}
             type="button"
@@ -105,7 +108,7 @@ export function Deliveries({
         aria-labelledby="delivery-tab-agenda"
         hidden={view !== 'agenda'}
       >
-        <DeliveryList heading="Por horário" items={ordered} askToRemove={askToRemove} update={update} showRegion />
+        <DeliveryList heading="Por horário" items={ordered} askToRemove={askToRemove} update={readOnly ? undefined : update} showRegion />
       </section>
       <section
         role="tabpanel"
@@ -121,13 +124,13 @@ export function Deliveries({
               heading={region}
               items={ordered.filter((item) => item.region === region)}
               askToRemove={askToRemove}
-              update={update}
+              update={readOnly ? undefined : update}
             />
           ))}
         </div>
       </section>
       <section role="tabpanel" id="delivery-panel-map" aria-labelledby="delivery-tab-map" hidden={view !== 'map'}>
-        {active && view === 'map' && (
+        {active && view === 'map' && !readOnly && (
           <Suspense
             fallback={
               <p role="status" className="panel p-4 text-sm">
@@ -153,7 +156,7 @@ export function Deliveries({
           value={search}
           onChange={(e) => searchFor(e.target.value)}
         />
-        <DeliveryList heading="Histórico" items={history} askToRemove={askToRemove} update={update} showRegion />
+        <DeliveryList heading="Histórico" items={history} askToRemove={askToRemove} update={readOnly ? undefined : update} showRegion />
       </section>
       {active && selected && remove && deliveries.includes(selected) && (
         <Modal title="Excluir esta entrega?" close={() => confirm(undefined)}>
@@ -169,7 +172,7 @@ export function Deliveries({
           </div>
         </Modal>
       )}
-      {open && <DeliveryForm regions={names} client={client} close={close} create={create} />}
+      {open && !readOnly && <DeliveryForm regions={names} client={client} close={close} create={create} />}
     </>
   )
 }
@@ -184,7 +187,7 @@ function DeliveryList({
   heading: string
   items: Delivery[]
   askToRemove?: (item: Delivery) => void
-  update: UpdateDelivery
+  update?: UpdateDelivery
   showRegion?: boolean
 }) {
   const Icon = showRegion ? Clock3 : MapPin
@@ -223,7 +226,7 @@ function DeliveryList({
                     <Trash2 size={15} aria-hidden="true" /> Excluir entrega
                   </button>
                 )}
-                {item.status !== 'Entregue' && (
+                {update && item.status !== 'Entregue' && (
                   <div className="mt-2.5 flex flex-wrap gap-2.5">
                     <label className="form-label min-w-36">
                       Situação

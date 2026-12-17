@@ -16,7 +16,7 @@ const groups = {
 
 
 export function Stock({ products, setMinimum, openIntegrations, readOnly = false }: {
-  readOnly?: boolean; products: Product[]; setMinimum: (id: string, minimum: number) => void; openIntegrations: () => void
+  readOnly?: boolean; products: Product[]; setMinimum: (id: string, minimum: number) => void; openIntegrations?: () => void
 }) {
   const [brand, setBrand] = useState('')
   const [search, setSearch] = useState('')
@@ -80,7 +80,7 @@ export function Stock({ products, setMinimum, openIntegrations, readOnly = false
         <h2 className="font-semibold">Nenhum produto no estoque</h2>
         <p className="mt-1 text-sm text-slate-600">Os produtos aparecem aqui após a sincronização com o sistema da loja.</p>
       </div>
-      {!readOnly && <button type="button" className="button button-secondary" onClick={openIntegrations}>Ver integração de estoque</button>}
+      {openIntegrations && <button type="button" className="button button-secondary" onClick={openIntegrations}>Ver integração de estoque</button>}
     </div>
   )
 

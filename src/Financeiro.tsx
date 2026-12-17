@@ -17,16 +17,16 @@ function readLocal(financeKey:string) {
 const statusName = { previsto:'Previsto', pago:'Pago' }
 const labelFor = (e: Pick<Entry,'category'|'label'|'cents'>) => JSON.stringify([e.category,e.label.toLocaleLowerCase('pt-BR'),e.cents])
 
-export function Financeiro({scope,readMonth}:{scope?:string;readMonth?:ReadFinanceMonth}) {
+export function Financeiro({scope,readMonth,readOnly=false}:{scope?:string;readMonth?:ReadFinanceMonth;readOnly?:boolean}) {
   const financeKey = 'estoquecontrol.financeiro.v1.' + (scope ?? 'local')
-  const [local,setLocal] = useState(()=>readLocal(financeKey))
+  const [local,setLocal] = useState(()=>readOnly ? { rows: [] as Entry[], error: '' } : readLocal(financeKey))
   const [month,setMonth] = useState(monthNow)
   const [draft,setDraft] = useState<Entry|null>(null)
   const [removing,setRemoving] = useState<Entry|null>(null)
   const [pending,setPending] = useState<ReturnType<typeof readImport>|null>(null)
   const [notice,setNotice] = useState('')
   const [error,setError] = useState('')
-  const [source,setSource] = useState<'nuvem'|'local'>(readMonth?'nuvem':'local')
+  const [source,setSource] = useState<'nuvem'|'local'>(readMonth||readOnly?'nuvem':'local')
   const [version,setVersion] = useState(0)
   const [remote,setRemote] = useState<{month:string;version:number;data?:FinanceMonth;failed?:boolean}>()
   const cloud=source==='nuvem'
@@ -96,7 +96,7 @@ export function Financeiro({scope,readMonth}:{scope?:string;readMonth?:ReadFinan
   return <div className="grid min-w-0 gap-4">
     <section className="panel flex flex-wrap items-end justify-between gap-3 p-4 sm:p-5" aria-label="Controles do financeiro">
       <label className="form-label">Mês de referência<input className="field" type="month" value={month} min="1900-01" max="2099-12" onChange={e=>{if(/^(19|20)\d\d-(0[1-9]|1[0-2])$/.test(e.target.value))setMonth(e.target.value)}} /></label>
-      {readMonth && <label className="form-label">Origem<select className="field select" value={source} onChange={e=>{setSource(e.target.value==='local'?'local':'nuvem');setVersion(v=>v+1);setNotice('');setError('')}}><option value="nuvem">Supabase</option><option value="local">Neste navegador</option></select></label>}
+      {readMonth && !readOnly && <label className="form-label">Origem<select className="field select" value={source} onChange={e=>{setSource(e.target.value==='local'?'local':'nuvem');setVersion(v=>v+1);setNotice('');setError('')}}><option value="nuvem">Supabase</option><option value="local">Neste navegador</option></select></label>}
       {cloud ? <button type="button" className="button button-secondary" onClick={()=>setVersion(v=>v+1)}>Atualizar financeiro</button> : <div className="flex flex-wrap gap-2">
         <label className="button button-secondary cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-brand-600">
           <FileUp size={17} aria-hidden="true" /> Importar CSV <input className="sr-only" type="file" accept=".csv,text/csv" aria-label="Importar CSV" onChange={chooseFile}/>
