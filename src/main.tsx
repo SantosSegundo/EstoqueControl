@@ -6,7 +6,8 @@ import logo from './assets/sao-paulo-tintas.png'
 import { Tintometria } from './Tintometria'
 import { Orcamento, SeletorPedido } from './Orcamentos'
 import type { Mistura, Pedido, Receita, Resultado } from './pedidos'
-import { ReceiptText } from 'lucide-react'
+import { ReceiptText, Wallet } from 'lucide-react'
+import { Financeiro } from './Financeiro'
 import { Stock } from './Stock'
 import { Deliveries } from './Deliveries'
 import { nextId, readStore, storeKey } from './model'
@@ -18,6 +19,7 @@ const tabs = [
   { id: 'entregas', label: 'Entregas', title: 'Entregas', subtitle: '', icon: Truck },
   { id: 'tintometria', label: 'Tintometria', title: 'Orçamento tintométrico', subtitle: 'Simulador local com receitas e preços fictícios.', icon: FlaskConical },
   { id: 'orcamentos', label: 'Orçamentos', title: 'Orçamentos e pedidos', subtitle: '', icon: ReceiptText },
+  { id: 'financeiro', label: 'Financeiro', title: 'Financeiro da loja', subtitle: 'Controle receitas, despesas e contas pendentes.', icon: Wallet },
 ] as const
 
 function App() {
@@ -205,6 +207,12 @@ function App() {
                 adicionar={() => irPara('tintometria')} editar={item => { editarItem(item.id); irPara('tintometria') }}
                 fechar={() => { atualizarPedido(p => ({...p, fechado: true})); setMessage('Pedido #' + pedido.id + ' fechado.') }} />}
             </>}
+          </section>
+          <section id="panel-financeiro" role="tabpanel" aria-labelledby="tab-financeiro" hidden={tab.id !== 'financeiro'}>
+            {tab.id === 'financeiro' && <Financeiro lancamentos={store.lancamentos} atualizar={(fn, mensagem) => {
+              setStore(s => ({ ...s, lancamentos: fn(s.lancamentos) }))
+              setMessage(mensagem)
+            }} />}
           </section>
         </main>
       </div>
