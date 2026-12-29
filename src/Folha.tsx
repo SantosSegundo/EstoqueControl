@@ -27,6 +27,22 @@ function totais(d: Dados) {
 }
 
 export function Folha() {
+  const [ocupado, carregar] = useState(false)
+  const [erroPdf, erro] = useState('')
+  const [previa, mostrar] = useState<{
+    arquivo: File, pagina:number, paginas:number, dados:Dados, imagem:string
+  }>()
+  async function pdf(arquivo:File, pagina=1) {
+    carregar(true)
+    erro('')
+    try {
+      const { lerPagina } = await import('./contracheque')
+      const resultado = await lerPagina(arquivo,pagina)
+      mostrar({...resultado, arquivo, pagina})
+    } catch {
+      erro('Não foi possível abrir a página. Confira se o PDF está íntegro e sem senha.')
+    } finally { carregar(false) }
+  }
   const [lista, atualizar] = useState(() => { try { return ler() } catch { return [] } })
   const [d, editar] = useState<Dados>(novo)
   const [aviso, informar] = useState('')
@@ -86,6 +102,13 @@ export function Folha() {
       <p className="text-sm">Dados salvos somente neste navegador, disponíveis a quem usa este perfil. A folha não gera despesa automática.</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="button button-secondary" onClick={() => abrir(novo())}>Nova folha</button>
+        <label className="button button-secondary cursor-pointer">Importar PDF
+          <input className="sr-only" type="file" accept=".pdf,application/pdf" disabled={ocupado} onChange={e => {
+            const arquivo = e.target.files?.[0]
+            if (arquivo) { mostrar(undefined); void pdf(arquivo) }
+            e.target.value = ''
+          }}/>
+        </label>
         <label className="button button-secondary cursor-pointer">Importar JSON<input hidden type="file" accept=".json" onChange={e => {
           const file = e.target.files?.[0]
           if (file) void importar(file)
@@ -93,6 +116,25 @@ export function Folha() {
         }}/></label>
         {d.id && <button type="button" className="button button-secondary" onClick={() => abrir({...d,id:'',mes:''})}>Copiar para outro mês</button>}
       </div>
+      {ocupado && <p role="status">Lendo contracheque…</p>}
+      {erroPdf && <p role="alert">{erroPdf}</p>}
+      {previa && <section className="grid gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="button button-secondary" disabled={ocupado || previa.pagina === 1} onClick={() => pdf(previa.arquivo,previa.pagina-1)}>Anterior</button>
+          Página {previa.pagina} de {previa.paginas}
+          <button type="button" className="button button-secondary" disabled={ocupado || previa.pagina === previa.paginas} onClick={() => pdf(previa.arquivo,previa.pagina+1)}>Próxima</button>
+          <button type="button" className="button button-secondary" disabled={ocupado} onClick={() => mostrar(undefined)}>Fechar PDF</button>
+        </div>
+        <div className="max-h-96 overflow-auto border"><img className="w-full min-w-[720px]" alt="Prévia do contracheque" src={previa.imagem}/></div>
+        {Object.values(previa.dados).some(Boolean) ? <>
+          <dl className="grid gap-2 sm:grid-cols-3">
+            {Object.entries(campos).map(([k,label]) => previa.dados[k] &&
+              <div key={k}><dt className="text-sm">{label}</dt><dd className="font-semibold">{previa.dados[k]}</dd></div>)}
+          </dl>
+          <p>Confira cada campo e complete os valores ausentes. O preenchimento substitui o formulário atual e cria um rascunho sem salvar.</p>
+          <button type="button" className="button button-primary" disabled={ocupado} onClick={() => abrir({...previa.dados})}>Preencher nova folha com esta página</button>
+        </> : <p>Não identifiquei um contracheque com texto legível. Use a prévia para preencher manualmente uma nova folha.</p>}
+      </section>}
       <label className="form-label">Histórico
         <select className="field" value={d.id || ''} onChange={e => abrir(lista.find(f => f.id === e.target.value) || novo())}>
           <option value="">Novo demonstrativo</option>
