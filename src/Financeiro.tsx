@@ -1,3 +1,4 @@
+import { Folha } from './Folha'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { ArrowDownLeft, ArrowUpRight, Pencil, Plus, Trash2, Wallet } from 'lucide-react'
@@ -100,6 +101,7 @@ export function Financeiro({ lancamentos, atualizar }: {
   }
 
   return <div className="grid gap-4">
+    <Folha />
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="flex flex-wrap items-end gap-2">
         <label className="form-label">Período
